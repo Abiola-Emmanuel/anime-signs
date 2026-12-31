@@ -1,4 +1,5 @@
 import type { Hand, Point } from "../../hands";
+import { createPushDetector, isGone } from "../shared/detect.ts";
 
 /** Times are in milliseconds. Distances are in palm sizes, so they work near and far. */
 export const CONFIG = {
@@ -71,17 +72,14 @@ export function createGesture() {
   const openSince = new Map<number, number>();
   /** Recent gaps between the two orb hands, in palm sizes. */
   let gaps: { t: number; gap: number }[] = [];
-  /** Recent palm sizes per hand id. */
-  const sizes = new Map<number, { t: number; size: number }[]>();
-  let pushResults = 0;
+  const push = createPushDetector(CONFIG);
 
   function go(state: State, now: number) {
     gesture.state = state;
     gesture.since = now;
     openSince.clear();
-    sizes.clear();
+    push.reset();
     gaps = [];
-    pushResults = 0;
   }
 
   function followHands(hands: Hand[]) {
@@ -101,7 +99,7 @@ export function createGesture() {
       const hand = hands.find((h) => h.id === orb.handId);
       if (hand) Object.assign(orb, orbPlace(hand));
       if (hand && hand.openness >= CONFIG.closedPalm) orb.heldAt = now;
-      else if (now - orb.heldAt > CONFIG.orbGraceMs) delete orbs[colour];
+      else if (isGone(orb.heldAt, now, CONFIG.orbGraceMs)) delete orbs[colour];
     }
 
     for (const id of openSince.keys()) if (!hands.some((h) => h.id === id)) openSince.delete(id);
@@ -148,16 +146,6 @@ export function createGesture() {
     return speed >= CONFIG.lostApproachSpeed && last.gap <= CONFIG.lostMaxDistance;
   }
 
-  function wasPushed(hands: Hand[], now: number) {
-    const grew = hands.map((hand) => {
-      const recent = (sizes.get(hand.id) ?? []).filter((s) => now - s.t <= CONFIG.pushWindowMs);
-      sizes.set(hand.id, [...recent, { t: now, size: hand.size }]);
-      return recent.some((s) => hand.size >= s.size * CONFIG.pushGrowth);
-    });
-    pushResults = grew.includes(true) ? pushResults + 1 : 0;
-    return pushResults >= CONFIG.pushResults;
-  }
-
   /** Feed every tracking result, also empty ones. */
   function update(hands: Hand[], now: number) {
     const elapsed = now - gesture.since;
@@ -190,7 +178,7 @@ export function createGesture() {
         break;
       case "ready":
         followHands(hands);
-        if (wasPushed(hands, now) || elapsed >= CONFIG.autoFireMs) go("blast", now);
+        if (push.detect(hands, now) || elapsed >= CONFIG.autoFireMs) go("blast", now);
         break;
       case "blast":
         if (elapsed >= CONFIG.blastMs) go("cooldown", now);

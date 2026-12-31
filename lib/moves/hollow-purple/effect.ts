@@ -1,31 +1,7 @@
 import { ease, type Point } from "../../hands";
 import type { Scene } from "../move";
+import { blastFlash, clamp, darken, follow, glow, makeGlow, newOrb, particles, smooth, TAU, type DrawnOrb } from "../shared/draw";
 import { CONFIG, type Colour, type Gesture } from "./gesture";
-
-/** Particles per orb. At most two orbs draw at once, so this is also the overall cap. */
-const PARTICLES = 45;
-/** How quickly drawn positions catch up with the tracked hand. Higher = smoother but laggier. */
-const SMOOTH_MS = 70;
-const TAU = Math.PI * 2;
-
-const clamp = (n: number) => Math.min(1, Math.max(0, n));
-/** 0 to 1 with a soft start and end, while t goes from `from` to `to`. */
-const smooth = (t: number, from = 0, to = 1) => {
-  const n = clamp((t - from) / (to - from));
-  return n * n * (3 - 2 * n);
-};
-
-/** Pre-drawn glow, much cheaper than shadowBlur. Stops are [position, "r, g, b", alpha]. */
-function makeGlow(stops: [number, string, number][]) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext("2d")!;
-  const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-  for (const [at, rgb, alpha] of stops) gradient.addColorStop(at, `rgba(${rgb}, ${alpha})`);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 256, 256);
-  return canvas;
-}
 
 const makeSprites = () => ({
   blue: makeGlow([[0, "255, 255, 255", 1], [0.15, "170, 225, 255", 1], [0.35, "30, 120, 255", 0.75], [1, "0, 40, 255", 0]]),
@@ -34,48 +10,16 @@ const makeSprites = () => ({
   dark: makeGlow([[0, "12, 0, 28", 0.95], [0.6, "12, 0, 28", 0.85], [1, "12, 0, 28", 0]]),
 });
 
-interface DrawnOrb extends Point {
-  size: number;
-  /** 0 = invisible, 1 = fully there. */
-  level: number;
-}
-
 export function createEffect() {
   const sprites = makeSprites();
   const orbs: Record<Colour, DrawnOrb> = {
-    blue: { x: 0, y: 0, size: 0, level: 0 },
-    red: { x: 0, y: 0, size: 0, level: 0 },
+    blue: newOrb(),
+    red: newOrb(),
   };
-  const purple: DrawnOrb = { x: 0, y: 0, size: 0, level: 0 };
+  const purple: DrawnOrb = newOrb();
   let darkness = 0;
   /** Radius of the purple orb when it fires. */
   let blastFrom = 0;
-
-  function glow(ctx: CanvasRenderingContext2D, sprite: HTMLCanvasElement, at: Point, radius: number, alpha: number) {
-    if (alpha <= 0.01) return;
-    ctx.globalAlpha = clamp(alpha);
-    ctx.drawImage(sprite, at.x - radius, at.y - radius, radius * 2, radius * 2);
-  }
-
-  /** Follows the target smoothly, but starts right on it when the orb was invisible. */
-  function follow(orb: DrawnOrb, at: Point, size: number, dt: number) {
-    const ms = orb.level < 0.02 ? 0.001 : SMOOTH_MS;
-    orb.x = ease(orb.x, at.x, dt, ms);
-    orb.y = ease(orb.y, at.y, dt, ms);
-    orb.size = ease(orb.size, size, dt, ms);
-  }
-
-  /** Each particle's place follows from the clock, so there is no list to grow or clean up. */
-  function particles({ ctx, now }: Scene, sprite: HTMLCanvasElement, at: Point, radius: number, level: number, inwards: boolean) {
-    for (let i = 0; i < PARTICLES; i++) {
-      const turns = now / (700 + (i % 7) * 90) + i * 0.618;
-      const age = turns % 1;
-      const reach = radius * (0.4 + 2.2 * (inwards ? 1 - age : age));
-      const angle = i * 2.4 + Math.floor(turns) * 1.7 + (inwards ? age * 1.8 : age * 0.3);
-      const dot = { x: at.x + Math.cos(angle) * reach, y: at.y + Math.sin(angle) * reach };
-      glow(ctx, sprite, dot, radius * (0.1 + (i % 4) * 0.03), level * Math.sin(age * Math.PI));
-    }
-  }
 
   function drawOrb(scene: Scene, colour: Colour, at: Point, radius: number, level: number) {
     const { ctx, now } = scene;
@@ -130,9 +74,7 @@ export function createEffect() {
     ctx.save();
 
     darkness = ease(darkness, state === "merging" || state === "ready" ? 0.45 : 0, dt, 250);
-    ctx.globalAlpha = darkness;
-    ctx.fillStyle = "#05000c";
-    ctx.fillRect(-width / 2, 0, width, 1);
+    darken(scene, darkness);
 
     // Blue and red: float above the hands, then spiral into the middle.
     for (const colour of ["blue", "red"] as const) {
@@ -180,13 +122,7 @@ export function createEffect() {
       const reach = reduceMotion ? purple.size * 0.5 : Math.max(width, 1) * 1.3;
       drawPurple(scene, at, blastFrom + rush * reach, 1 - (reduceMotion ? smooth(t, 0, 0.6) : smooth(t, 0.4, 0.8)));
 
-      // One single swell of light: up once, down once.
-      const flash = smooth(t, 0.2, 0.42) * (1 - smooth(t, 0.42, 1));
-      ctx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = flash * (reduceMotion ? 0.3 : 0.9);
-      ctx.fillStyle = "#f1e2ff";
-      ctx.fillRect(-width / 2, 0, width, 1);
-      if (!reduceMotion) scene.shake = smooth(t, 0.1, 0.35) * (1 - smooth(t, 0.35, 0.8));
+      blastFlash(scene, t);
     } else {
       purple.level = 0;
     }

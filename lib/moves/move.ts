@@ -17,6 +17,8 @@ export interface Scene {
 export interface Move {
   /** Current state, for the debug label. */
   readonly state: string;
+  /** Instruction step to do now, starting at 0. 3 (the number of steps) from the blast until idle. */
+  readonly step: number;
   /** Called once per tracking result, also when there are no hands. */
   update(hands: Hand[], now: number): void;
   /** Called once per screen frame. */

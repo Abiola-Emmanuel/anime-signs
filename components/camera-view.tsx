@@ -5,8 +5,16 @@ import { cameraProblem, closeCamera, openCamera, type CameraProblem } from "@/li
 import { drawHands } from "@/lib/draw-hands";
 import { createHandTracker, type HandTracker } from "@/lib/hand-tracker";
 import { createHandFollower, type Hand } from "@/lib/hands";
-import { createHollowPurple } from "@/lib/moves/hollow-purple";
-import type { Scene } from "@/lib/moves/move";
+import { MOVES } from "@/lib/moves/catalogue";
+import { hintFor } from "@/lib/moves/hint";
+import type { Move, Scene } from "@/lib/moves/move";
+import { MoveCard, type Progress } from "./move-card";
+import { MovePicker } from "./move-picker";
+
+/** A hint must be wanted this long before it shows, so short tracking dropouts don't make it blink. */
+const HINT_DELAY_MS = 600;
+
+const START: Progress = { step: 0, blasting: false, hint: null };
 
 /** Canvas pixels per camera pixel. The camera picture is small, so draw the effects sharper than it. */
 const CANVAS_SCALE = 1.5;
@@ -29,7 +37,29 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
   const debugRef = useRef<HTMLParagraphElement>(null);
   // Latest tracking result.
   const handsRef = useRef<Hand[]>([]);
+  // The running move. Only the selected one exists, so switching always starts clean.
+  const moveRef = useRef<Move>(null);
   const [status, setStatus] = useState<Status>("opening-camera");
+  const [selected, setSelected] = useState(0);
+  // Changes a few times per move, not per frame.
+  const [progress, setProgress] = useState(START);
+
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    selectedRef.current = selected;
+    moveRef.current = MOVES[selected].create();
+  }, [selected]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!by || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      setSelected((now) => (now + by + MOVES.length) % MOVES.length);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const stage = stageRef.current!;
@@ -61,11 +91,12 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
     }
 
     function run(handTracker: HandTracker) {
-      const move = createHollowPurple();
       const followHands = createHandFollower();
       const ctx = canvas.getContext("2d")!;
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
       let showDebug = true;
+      let wantedHint: string | null = null;
+      let hintSince = 0;
       let trackedFrames = 0;
       let drawnFrames = 0;
       let countedFrom = performance.now();
@@ -93,8 +124,24 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
           if (stopped) return;
           const now = performance.now();
           handsRef.current = followHands(landmarks, video.videoWidth / video.videoHeight, now);
-          move.update(handsRef.current, now);
           trackedFrames++;
+
+          const move = moveRef.current!;
+          move.update(handsRef.current, now);
+          const { step, state } = move;
+          const hint = step === 0 ? hintFor(MOVES[selectedRef.current].hands, handsRef.current) : null;
+          if (hint !== wantedHint) {
+            wantedHint = hint;
+            hintSince = now;
+          }
+          const next: Progress = {
+            step,
+            blasting: state === "blast",
+            hint: now - hintSince >= HINT_DELAY_MS ? hint : null,
+          };
+          setProgress((old) =>
+            old.step === next.step && old.blasting === next.blasting && old.hint === next.hint ? old : next,
+          );
         } catch (error) {
           return fail("model-failed", error);
         } finally {
@@ -132,6 +179,7 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
           shake: 0,
         };
         lastDraw = now;
+        const move = moveRef.current!;
         move.draw(scene);
         if (showDebug) drawHands(ctx, handsRef.current);
 
@@ -195,8 +243,15 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
       <p
         ref={debugRef}
         hidden={status !== "running"}
-        className="absolute left-3 top-3 rounded bg-black/60 px-2 py-1 font-mono text-xs"
+        className="absolute left-3 top-3 max-w-[calc(100%-5rem)] rounded bg-black/60 px-2 py-1 font-mono text-xs"
       />
+
+      {status === "running" && (
+        <>
+          <MoveCard move={MOVES[selected]} progress={progress} />
+          <MovePicker selected={selected} onSelect={setSelected} />
+        </>
+      )}
 
       {status === "opening-camera" && <Message>Waiting for the camera. Allow access if asked.</Message>}
       {status === "loading-model" && <Message>Loading hand tracking…</Message>}

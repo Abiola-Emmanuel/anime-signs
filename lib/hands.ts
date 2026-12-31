@@ -21,6 +21,14 @@ export interface Hand {
   size: number;
   /** How stretched the least stretched finger is: about 1.3+ for an open palm, under 1 for a fist. */
   openness: number;
+  /** The same stretch for each finger, index to pinky. */
+  fingers: number[];
+  /** Where the hand points: 1 = straight up, 0 = sideways or at the camera, -1 = straight down. */
+  up: number;
+  /** Index tip to pinky tip, in palm sizes. */
+  spread: number;
+  /** Thumb tip to the base of the index finger, in palm sizes. Small when the thumb is tucked in. */
+  thumbOut: number;
 }
 
 // How long and how far (in palm sizes) a hand may jump and still count as the same hand.
@@ -36,16 +44,22 @@ function measure(landmarks: NormalizedLandmark[], aspect: number): Omit<Hand, "i
   const points = landmarks.map(({ x, y }) => ({ x: (0.5 - x) * aspect, y }));
   const wrist = points[0];
   const average = (axis: "x" | "y") => (wrist[axis] + points[5][axis] + points[17][axis]) / 3;
+  // Length or width, whichever is less foreshortened when the hand tilts.
+  const size = Math.max(distance(wrist, points[9]), distance(points[5], points[17]) * 1.2, 0.01);
+  // Fingertip against middle joint, for index to pinky.
+  const fingers = [8, 12, 16, 20].map(
+    (tip) => distance(wrist, points[tip]) / (distance(wrist, points[tip - 2]) || 1),
+  );
   return {
     points,
     palm: { x: average("x"), y: average("y") },
     top: Math.min(...points.map((p) => p.y)),
-    // Length or width, whichever is less foreshortened when the hand tilts.
-    size: Math.max(distance(wrist, points[9]), distance(points[5], points[17]) * 1.2, 0.01),
-    // Fingertip against middle joint, for index to pinky.
-    openness: Math.min(
-      ...[8, 12, 16, 20].map((tip) => distance(wrist, points[tip]) / (distance(wrist, points[tip - 2]) || 1)),
-    ),
+    size,
+    openness: Math.min(...fingers),
+    fingers,
+    up: (wrist.y - points[9].y) / size,
+    spread: distance(points[8], points[20]) / size,
+    thumbOut: distance(points[4], points[5]) / size,
   };
 }
 

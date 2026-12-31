@@ -9,6 +9,12 @@ export function createHollowPurple(): Move {
     get state() {
       return gesture.state;
     },
+    get step() {
+      const { state, orbs } = gesture;
+      if (state === "idle") return 0;
+      if (state === "charging") return orbs.blue && orbs.red ? 1 : 0;
+      return state === "merging" || state === "ready" ? 2 : 3;
+    },
     update,
     draw: (scene) => drawEffect(scene, gesture),
   };

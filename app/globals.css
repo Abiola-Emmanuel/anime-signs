@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-black: #111111;
+  --color-white: #ffffff;
+  /* The selected move's colour, and black or white for text on it. See accentStyle(). */
+  --color-accent: var(--accent);
+  --color-ink: var(--ink);
+  --font-sans: var(--font-zen);
+  --font-display: var(--font-dela);
+  --animate-slam: slam 1.4s both;
+  --animate-snap: snap 150ms ease-out both;
+  --animate-pulse-orb: pulse-orb 2.4s ease-in-out infinite;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* In fast, a small overshoot, hold for a second, out again. */
+@keyframes slam {
+  0% {
+    transform: translateX(-110%);
+    animation-timing-function: ease-in;
+  }
+  10% {
+    transform: translateX(3%);
+  }
+  14%,
+  85% {
+    transform: none;
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  100% {
+    transform: translateX(-110%);
+    opacity: 0;
   }
 }
 
+@keyframes snap {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes pulse-orb {
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes slam {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    14%,
+    85% {
+      opacity: 1;
+    }
+  }
+  @keyframes snap {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pulse-orb {
+  }
+}
+
+/* Screen edges, clear of the notch and home bar. */
+@utility top-safe {
+  top: max(0.75rem, env(safe-area-inset-top));
+}
+@utility left-safe {
+  left: max(0.75rem, env(safe-area-inset-left));
+}
+@utility right-safe {
+  right: max(0.75rem, env(safe-area-inset-right));
+}
+@utility pl-safe {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+@utility pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-black);
+  color: white;
+  font-weight: 700;
 }

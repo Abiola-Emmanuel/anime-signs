@@ -8,8 +8,9 @@ import { createHandFollower, type Hand } from "@/lib/hands";
 import { MOVES } from "@/lib/moves/catalogue";
 import { hintFor } from "@/lib/moves/hint";
 import type { Move, Scene } from "@/lib/moves/move";
-import { MoveCard, type Progress } from "./move-card";
-import { MovePicker } from "./move-picker";
+import { MoveControls, type Progress } from "./move-controls";
+import { Slant } from "./slant";
+import { SquareButton } from "./square-button";
 
 /** A hint must be wanted this long before it shows, so short tracking dropouts don't make it blink. */
 const HINT_DELAY_MS = 600;
@@ -30,7 +31,7 @@ const PROBLEMS: Record<Problem, string> = {
   "model-failed": "Hand tracking failed to load. Check your connection, then try again.",
 };
 
-export function CameraView({ onRetry }: { onRetry: () => void }) {
+export function CameraView({ onRetry, onClose }: { onRetry: () => void; onClose: () => void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -49,17 +50,6 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
     selectedRef.current = selected;
     moveRef.current = MOVES[selected].create();
   }, [selected]);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      if (!by || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      setSelected((now) => (now + by + MOVES.length) % MOVES.length);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   useEffect(() => {
     const stage = stageRef.current!;
@@ -231,8 +221,11 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
 
   const problem = status in PROBLEMS ? PROBLEMS[status as Problem] : null;
 
+  // The controls make way for the blast. Failing during one must still bring the close button back.
+  const fade = `transition-opacity duration-300 ${progress.blasting && status === "running" ? "pointer-events-none opacity-0 **:pointer-events-none" : ""}`;
+
   return (
-    <main className="fixed inset-0 overflow-hidden bg-black text-white">
+    <main className="fixed inset-0 overflow-hidden bg-black">
       <div ref={stageRef} className="absolute inset-0">
         {/* Both must cover the screen the same way, or the drawing drifts off the hands.
             Only the video is flipped: hand positions are already mirrored (see hands.ts). */}
@@ -243,36 +236,43 @@ export function CameraView({ onRetry }: { onRetry: () => void }) {
       <p
         ref={debugRef}
         hidden={status !== "running"}
-        className="absolute left-3 top-3 max-w-[calc(100%-5rem)] rounded bg-black/60 px-2 py-1 font-mono text-xs"
+        // Between the two buttons, so the move name has the space below them.
+        className="absolute top-safe inset-x-18 mx-auto w-fit bg-black px-2 py-0.5 font-mono text-[11px] leading-4"
       />
 
       {status === "running" && (
-        <>
-          <MoveCard move={MOVES[selected]} progress={progress} />
-          <MovePicker selected={selected} onSelect={setSelected} />
-        </>
+        <MoveControls selected={selected} onSelect={setSelected} progress={progress} className={fade} />
       )}
 
       {status === "opening-camera" && <Message>Waiting for the camera. Allow access if asked.</Message>}
       {status === "loading-model" && <Message>Loading hand tracking…</Message>}
       {problem && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-black p-6 text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-white p-6 text-center text-black">
           <p role="alert" className="max-w-sm text-lg">
             {problem}
           </p>
-          <button onClick={onRetry} className="rounded-full bg-white px-6 py-3 font-medium text-black">
+          <button
+            onClick={onRetry}
+            className="h-14 -skew-x-6 bg-black px-8 font-display text-lg text-white outline-offset-4 focus-visible:outline-4 focus-visible:outline-black"
+          >
             Try again
           </button>
         </div>
       )}
+
+      <SquareButton aria-label="Close camera" onClick={onClose} className={`left-safe ${fade}`}>
+        <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={4} aria-hidden>
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </SquareButton>
     </main>
   );
 }
 
 function Message({ children }: { children: string }) {
   return (
-    <p role="status" className="absolute inset-x-6 bottom-10 mx-auto w-fit rounded bg-black/70 px-4 py-2 text-center">
-      {children}
+    <p role="status" className="absolute bottom-10 left-0 -rotate-2 text-[min(4vw,1.125rem)] font-black">
+      <Slant className="py-1">{children}</Slant>
     </p>
   );
 }

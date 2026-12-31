@@ -42,9 +42,9 @@ const ICONS: Record<MoveId, ReactNode> = {
   ),
 };
 
-export function MoveIcon({ id }: { id: MoveId }) {
+export function MoveIcon({ id, className }: { id: MoveId; className: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-5" aria-hidden {...line}>
+    <svg viewBox="0 0 24 24" className={className} aria-hidden {...line}>
       {ICONS[id]}
     </svg>
   );
